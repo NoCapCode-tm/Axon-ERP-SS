@@ -453,3 +453,23 @@ export const getallusers = asynchandler(async(req,res)=>{
     .json(new Apiresponse(200,"Users fetched successfully",users.rows))
 })
 
+
+export const createroles = asynchandler(async(req,res)=>{
+    const {name , description} = req.body
+
+    if(!name){
+        throw new Apierror(400,"Please fill the required field")
+    }
+
+    const ro = await pool.query('INSERT INTO ROLES(name,description)VALUES($1,$2) RETURNING *',[name,description])
+
+    if(ro.rows.length <1){
+        throw new Apierror(404,"No role added")
+    }
+
+    res.status(200)
+    .json(new Apiresponse(201,"Role added successfully",ro.rows[0]))
+
+
+})
+

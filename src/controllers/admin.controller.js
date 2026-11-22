@@ -688,6 +688,8 @@ export const studentadmit = asynchandler(async(req,res)=>{
     throw new Apierror(401, "School not Authorized");
   }
 
+  
+
    
 })
 
