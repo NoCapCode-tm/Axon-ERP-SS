@@ -1,6 +1,7 @@
 import { Router } from "express";
-import { assignclasssubjectteacher, assignclassteacher, createacademicyear, createclass, createsection, createsubject, deleteacademicyear, getacademicyear, getsubject, schooladminlogin, updateacademicyear, updatesubject } from "../controllers/admin.controller";
+import { assignclasssubjectteacher, assignclassteacher, createacademicyear, createclass, createsection, createsubject, deleteacademicyear, getacademicyear, getsubject, schooladminlogin, studentadmit, updateacademicyear, updatesubject } from "../controllers/admin.controller";
 import { verifyjwt } from "../middleware/auth.middleware";
+import { upload } from "../middleware/multer.middleware";
 
 const adminrouter = Router()
 
@@ -13,6 +14,13 @@ adminrouter.route("/createsection").post(verifyjwt,createsection)
 adminrouter.route("/createsubject").post(verifyjwt,createsubject)
 adminrouter.route("/assignclassteacher").post(verifyjwt,assignclassteacher)
 adminrouter.route("/assignsubteacher").post(verifyjwt,assignclasssubjectteacher)
+adminrouter.route("/onboarding/:step").post(  
+  verifyjwt,
+  upload.fields([
+    { name: "profile_img", maxCount: 1 },
+  ]),
+  studentadmit
+);
 
 
 //get api

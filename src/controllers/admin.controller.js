@@ -4,6 +4,8 @@ import { Apiresponse } from "../utils/Apiresponse";
 import { asynchandler } from "../utils/Asynchandler";
 import bcrypt from "bcrypt"
 import { generateAccessToken } from "../utils/Tokengenerate.utils";
+import crypto from "crypto";
+import { uploadToCloudinary } from "../utils/cloudinary.utils";
 
 
 export const schooladminlogin = asynchandler(async(req,res)=>{
@@ -683,14 +685,76 @@ export const assignclasssubjectteacher = asynchandler(async(req,res)=>{
 
 export const studentadmit = asynchandler(async(req,res)=>{
   const school = req.user;
-  
+  const step = req.params;
   if (!school) {
     throw new Apierror(401, "School not Authorized");
   }
 
-  
+ switch (Number(step)) {
+  case 1: {
+    const { name, dob, gender, blood } = req.body;
 
-   
+    const password = crypto.randomBytes(16).toString("hex");
+
+    // Password hash before storing
+    const hashedPassword = await bcrypt.hash(password, 12);
+
+    const user = await pool.query(
+      `INSERT INTO USERS
+      (user_name, dob, gender, blood_group, school_id, status, user_password)
+      VALUES ($1, $2, $3, $4, $5, $6, $7)
+      RETURNING *`,
+      [name, dob, gender, blood, school.id, active, hashedPassword]
+    );
+
+    let createdUser = user.rows[0];
+
+    if (req.files?.profile_img?.[0]) {
+      const upload = await uploadToCloudinary(
+        req.files.profile_img[0].buffer,
+        "admission/student_image",
+        `${name}-${school.name}`
+      );
+
+      const updated = await pool.query(
+        `UPDATE USERS
+         SET profile_img = $1
+         WHERE user_id = $2
+         RETURNING *`,
+        [upload.secure_url, createdUser.user_id]
+      );
+
+      createdUser = updated.rows[0];
+    }
+
+    return res.status(201).json({
+      success: true,
+      message: "User created successfully",
+      data: createdUser
+    });
+  }
+
+  case 2: {
+    const {cl , section , previous_school , admission_date ,admission_number ,ay} = req.body;
+   const st = await pool.query('INSERT INTO STUDENT(previous_school_name , admission_date , admission_no) VALUES ($1,$2,$3) RETURNING *',[previous_school,admission_date,admission_number])
+    let createdst = st.rows[0];
+    const cs_id = await pool.query(`SELECT * FROM CLASS_SECTION_ID WHERE class_id = $1 AND section_id = $2`,[cl,section])
+    const insert = await pool.query('INSERT INTO STUDENT_CLASS_SECTION(school_id ,academic_year_id , student_id,class_section_id) VALUES ($1,$2,$3,$4) RETURNING * ',[school.id,ay,createdst.student_id,cs_id.class_section_id])
+
+     return res.status(201).json(new Apiresponse(200,"Student Created Successfully",createdst));
+     break;
+  }
+  case 3:{
+    
+  }
+
+  default: {
+    return res.status(400).json({
+      success: false,
+      message: "Invalid step"
+    });
+  }
+}
 })
 
 
