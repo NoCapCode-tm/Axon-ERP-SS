@@ -689,6 +689,7 @@ export const studentadmit = asynchandler(async(req,res)=>{
   if (!school) {
     throw new Apierror(401, "School not Authorized");
   }
+  let student;
 
  switch (Number(step)) {
   case 1: {
@@ -738,15 +739,184 @@ export const studentadmit = asynchandler(async(req,res)=>{
     const {cl , section , previous_school , admission_date ,admission_number ,ay} = req.body;
    const st = await pool.query('INSERT INTO STUDENT(previous_school_name , admission_date , admission_no) VALUES ($1,$2,$3) RETURNING *',[previous_school,admission_date,admission_number])
     let createdst = st.rows[0];
+    student = createdst.student_id
     const cs_id = await pool.query(`SELECT * FROM CLASS_SECTION_ID WHERE class_id = $1 AND section_id = $2`,[cl,section])
     const insert = await pool.query('INSERT INTO STUDENT_CLASS_SECTION(school_id ,academic_year_id , student_id,class_section_id) VALUES ($1,$2,$3,$4) RETURNING * ',[school.id,ay,createdst.student_id,cs_id.class_section_id])
 
      return res.status(201).json(new Apiresponse(200,"Student Created Successfully",createdst));
      break;
   }
-  case 3:{
+ case 3: {
+    const {
+        father_name,
+        father_email,
+        father_number,
+        father_occupation,
+        mother_name,
+        mother_email,
+        mother_number,
+        mother_occupation,
+        address,
+        city,
+        state,
+        country,
+        pincode
+    } = req.body;
+
+    const { studentId } = req.params;
+
+    if (!studentId) {
+        throw new Apierror(400, "Student ID is required");
+    }
+
+    const updated = await pool.query(
+        `UPDATE STUDENT st
+         SET father_name = $1,
+             father_email = $2,
+             father_phone = $3,
+             father_occupation = $4,
+             mother_name = $5,
+             mother_email = $6,
+             mother_mobile = $7,
+             mother_occupation = $8,
+             address = $9,
+             st_city = $10,
+             st_state = $11,
+             st_country = $12,
+             pin_code = $13
+         WHERE st.student_id = $14
+         RETURNING st.*`,
+        [
+            father_name,
+            father_email,
+            father_number,
+            father_occupation,
+            mother_name,
+            mother_email,
+            mother_number,
+            mother_occupation,
+            address,
+            city,
+            state,
+            country,
+            pincode,
+            studentId,
+        ]
+    );
+
+    if (updated.rowCount === 0) {
+        throw new Apierror(
+            404,
+            "Student not found or does not belong to this school"
+        );
+    }
+
+    return res.status(200).json(
+        new Apiresponse(
+            200,
+            "Parent and address information updated successfully",
+            updated.rows[0]
+        )
+    );
+}
+ case 4: {
+    const { studentId } = req.params;
+
+    if (!studentId) {
+        throw new Apierror(400, "Student ID is required");
+    }
+
+    const st = await pool.query(
+        `SELECT
+            st.student_id,
+            st.admission_no,
+            st.transfer_certificate,
+            st.birth_certificate,
+            st.aadhar_id,
+            st.other_doc
+         FROM STUDENT st
+         JOIN USERS u
+           ON u.user_id = st.user_id
+         WHERE st.student_id = $1
+           AND u.school_id = $2`,
+        [studentId, school.id]
+    );
+
+    if (st.rowCount === 0) {
+        throw new Apierror(
+            404,
+            "Student not found or does not belong to this school"
+        );
+    }
+
+    const student = st.rows[0];
+
     
-  }
+    const tc = req.files?.tc?.[0];
+    const birth = req.files?.birth?.[0];
+    const aadhar = req.files?.aadhar?.[0];
+    const other = req.files?.other?.[0];
+
+
+    const [upload1, upload2, upload3, upload4] = await Promise.all([
+        tc
+            ? uploadToCloudinary(
+                tc.buffer,
+                "admission/student_tc",
+                `${student.admission_no}-tc`
+            )
+            : null,
+
+        birth
+            ? uploadToCloudinary(
+                birth.buffer,
+                "admission/student_birth",
+                `${student.admission_no}-birth`
+            )
+            : null,
+
+        aadhar
+            ? uploadToCloudinary(
+                aadhar.buffer,
+                "admission/student_aadhar",
+                `${student.admission_no}-aadhar`
+            )
+            : null,
+
+        other
+            ? uploadToCloudinary(
+                other.buffer,
+                "admission/student_other",
+                `${student.admission_no}-other`
+            )
+            : null
+    ]);
+
+    const updated = await pool.query(
+        `UPDATE STUDENT
+         SET transfer_certificate = $1,
+             birth_certificate = $2,
+             aadhar_id = $3,
+             other_doc = $4
+         WHERE student_id = $5
+         RETURNING *`,
+        [
+            upload1?.secure_url ?? student.transfer_certificate,
+            upload2?.secure_url ?? student.birth_certificate,
+            upload3?.secure_url ?? student.aadhar_id,
+            upload4?.secure_url ?? student.other_doc,
+            studentId
+        ]
+    );
+
+    return res.status(200).json(
+        new Apiresponse(
+            200,
+            "Student documents uploaded successfully",
+            updated.rows[0]
+        )
+    );
+}
 
   default: {
     return res.status(400).json({
