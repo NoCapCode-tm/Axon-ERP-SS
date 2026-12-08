@@ -243,7 +243,7 @@ export const addfeatures = asynchandler(async(req,res)=>{
           feature_name,
           description
         )
-          VALUE(
+          VALUES(
             $1,$2
         )
             RETURNING *`,
@@ -253,16 +253,16 @@ export const addfeatures = asynchandler(async(req,res)=>{
         .json(new Apiresponse(200,"Feature added successfully",feature.rows[0]))
 })
 
-export const getfeatures = asynchandler(async(req,res)=>{
-    const features = await pool.query(`SELECT * FROM FEATURES`)
+// export const getfeatures = asynchandler(async(req,res)=>{
+//     const features = await pool.query(`SELECT * FROM FEATURES`)
 
-    if(features.rows[0].length <1){
-        throw new Apierror(404,"No feature found")
-    }
+//     if(features.rows[0].length <1){
+//         throw new Apierror(404,"No feature found")
+//     }
 
-    res.status(200)
-    .json(new Apiresponse(200,"Features fetched successfully",features))
-})
+//     res.status(200)
+//     .json(new Apiresponse(200,"Features fetched successfully",features))
+// })
 
 export const addplan = asynchandler(async(req,res)=>{
     const{price , plan_name,max_users,description,features} =req.body
@@ -286,19 +286,15 @@ export const addplan = asynchandler(async(req,res)=>{
         `,[price,plan_name,max_users,description]
     )
 
-    for(const feature of features){
-        await pool.query(
-            `INSERT INTO PLAN_FEATURES
-            (
-            plan_id,
-            feature,
-            )
-            VALUES(
-              $1,$2
-            )
-              RETURNING *`,[insertplan.rows[0].plan_id,feature]
-        )
-    }
+   for (const feature of features) {
+    await pool.query(
+        `INSERT INTO PLAN_FEATURES
+            (plan_id, feature_id)
+         VALUES ($1, $2)
+         RETURNING *`,
+        [insertplan.rows[0].plan_id, feature]
+    );
+}
 
     res.status(200)
     .json(new Apiresponse(200,"Plan added Successfully",insertplan.rows[0]))
@@ -402,6 +398,16 @@ export const gettickets = asynchandler(async(req,res)=>{
 
     res.status(200)
     .json(new Apiresponse(200,"Tickets fetched successfully",tickets.rows))
+})
+export const getfeatures = asynchandler(async(req,res)=>{
+    const features = await pool.query(`SELECT * FROM FEATURES`)
+
+    if(features.rows.length<1){
+        throw new Apierror(404,"No tickets found")
+    }
+
+    res.status(200)
+    .json(new Apiresponse(200,"Tickets fetched successfully",features.rows))
 })
 
 export const deleteticket = asynchandler(async(req,res)=>{

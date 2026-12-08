@@ -1,5 +1,5 @@
 import { Router } from "express";
-import { addfeatures, addplan, addSchool, addticket, createroles, deletefeature, deleteplan, deleteschool, deleteticket, getallusers, getschools, getsingleschool, gettickets, updateplan, updateschool, updateticket } from "../controllers/superadmin.controller.js";
+import { addfeatures, addplan, addSchool, addticket, createroles, deletefeature, deleteplan, deleteschool, deleteticket, getallusers, getfeatures, getschools, getsingleschool, gettickets, updateplan, updateschool, updateticket } from "../controllers/superadmin.controller.js";
 import { upload } from "../middleware/multer.middleware.js";
 
 const superadminrouter = Router()
@@ -17,6 +17,7 @@ superadminrouter.route("/addrole").post(createroles)
 //get apis
 superadminrouter.route("/getschools").get(getschools)
 superadminrouter.route("/gettickets").get(gettickets)
+superadminrouter.route("/getfeatures").get(getfeatures)
 superadminrouter.route("/getsingleschool/:id").get(getsingleschool)
 superadminrouter.route("/getallusers").get(getallusers)
 

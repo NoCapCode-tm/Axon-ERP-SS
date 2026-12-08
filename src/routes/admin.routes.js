@@ -1,9 +1,9 @@
 import { Router } from "express";
-import { assignclasssubjectteacher, assignclassteacher, createacademicyear, createclass, createsection, createsubject, deleteacademicyear, getacademicyear, getsubject, schooladminlogin, studentadmit, updateacademicyear, updatesubject } from "../controllers/admin.controller";
-import { verifyjwt } from "../middleware/auth.middleware";
-import { upload } from "../middleware/multer.middleware";
+import { assignclasssubjectteacher, assignclassteacher, createacademicyear, createclass, createsection, createsubject, deleteacademicyear, deleteclass, deletesection, getacademicyear, getsubject, schooladminlogin, studentadmit, updateacademicyear, updatesubject } from "../controllers/admin.controller.js";
+import { verifyjwt } from "../middleware/auth.middleware.js";
+import { upload } from "../middleware/multer.middleware.js";
 
-const adminrouter = Router()
+export const adminrouter = Router()
 
 
 //post api

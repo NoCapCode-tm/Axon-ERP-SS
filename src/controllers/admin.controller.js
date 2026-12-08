@@ -1,11 +1,11 @@
-import { pool } from "../database/dbconnect";
-import { Apierror } from "../utils/Apierror";
-import { Apiresponse } from "../utils/Apiresponse";
-import { asynchandler } from "../utils/Asynchandler";
+import { pool } from "../database/dbconnect.js";
+import { Apierror } from "../utils/Apierror.js";
+import { Apiresponse } from "../utils/Apiresponse.js";
+import { asynchandler } from "../utils/Asynchandler.js";
 import bcrypt from "bcrypt"
-import { generateAccessToken } from "../utils/Tokengenerate.utils";
+import { generateAccessToken } from "../utils/Tokengenerate.utils.js";
 import crypto from "crypto";
-import { uploadToCloudinary } from "../utils/cloudinary.utils";
+import { uploadToCloudinary } from "../utils/cloudinary.utils.js";
 
 
 export const schooladminlogin = asynchandler(async(req,res)=>{
