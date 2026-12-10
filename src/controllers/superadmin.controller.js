@@ -16,7 +16,6 @@ export const addSchool = asynchandler(async (req, res) => {
         admin_email,
         school_plan,
         school_password,
-        website_link,
         phone,
         status
     } = req.body;
@@ -36,19 +35,19 @@ export const addSchool = asynchandler(async (req, res) => {
         throw new Apierror(400, "School already exists");
     }
 
-    let logoUrl = null;
+    // let logoUrl = null;
 
     // Upload logo if provided
-   if (req.file) {
-    const uploadedLogo = await uploadToCloudinary(
-        req.file.buffer,
-        "School/logo",
-        `${name}-${branchname}/logo`
-    );
+//    if (req.file) {
+//     const uploadedLogo = await uploadToCloudinary(
+//         req.file.buffer,
+//         "School/logo",
+//         `${name}-${branchname}/logo`
+//     );
 
-    logoUrl = uploadedLogo.secure_url;
-}
-    console.log(logoUrl)
+//     logoUrl = uploadedLogo.secure_url;
+// }
+//     console.log(logoUrl)
 
     const hashpass = await bcrypt.hash(school_password,10)
 
@@ -65,14 +64,12 @@ export const addSchool = asynchandler(async (req, res) => {
             admin_email,
             school_plan,
             school_password,
-            logo,
-            website_link,
             phone,
             status
         )
         VALUES
         (
-            $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12
+            $1,$2,$3,$4,$5,$6,$7,$8,$9,$10
         )
         RETURNING *
         `,
@@ -85,8 +82,6 @@ export const addSchool = asynchandler(async (req, res) => {
             admin_email,
             school_plan,
             hashpass,
-            logoUrl,
-            website_link,
             phone,
             status
         ]
@@ -399,15 +394,50 @@ export const gettickets = asynchandler(async(req,res)=>{
     res.status(200)
     .json(new Apiresponse(200,"Tickets fetched successfully",tickets.rows))
 })
-export const getfeatures = asynchandler(async(req,res)=>{
-    const features = await pool.query(`SELECT * FROM FEATURES`)
+export const getfeatures = asynchandler(async (req, res) => {
 
-    if(features.rows.length<1){
+    const features = await pool.query(
+        `SELECT
+            f.feature_id,
+            f.feature_name,
+            f.description,
+
+            COALESCE(
+                ARRAY_AGG(pf.plan_id)
+                FILTER (WHERE pf.plan_id IS NOT NULL),
+                ARRAY[]::BIGINT[]
+            ) AS enabled_plan_ids
+
+         FROM FEATURES f
+
+         LEFT JOIN PLAN_FEATURES pf
+            ON pf.feature_id = f.feature_id
+
+         GROUP BY
+            f.feature_id,
+            f.feature_name,
+            f.description
+
+         ORDER BY f.feature_id ASC`
+    );
+
+    return res.status(200).json(
+        new Apiresponse(
+            200,
+            "Features fetched successfully",
+            features.rows
+        )
+    );
+});
+export const getplans = asynchandler(async(req,res)=>{
+    const plans = await pool.query(`SELECT * FROM PLAN`)
+
+    if(plans.rows.length<1){
         throw new Apierror(404,"No tickets found")
     }
 
     res.status(200)
-    .json(new Apiresponse(200,"Tickets fetched successfully",features.rows))
+    .json(new Apiresponse(200,"Plans fetched successfully",plans.rows))
 })
 
 export const deleteticket = asynchandler(async(req,res)=>{
@@ -479,3 +509,98 @@ export const createroles = asynchandler(async(req,res)=>{
 
 })
 
+export const updateFeaturePlans = asynchandler(async (req, res) => {
+
+    const { featureId } = req.params;
+    const { planIds } = req.body;
+
+    if (!featureId || !/^[1-9]\d*$/.test(String(featureId))) {
+        throw new Apierror(400, "Valid feature ID is required");
+    }
+
+    if (!Array.isArray(planIds)) {
+        throw new Apierror(400, "Plan IDs must be an array");
+    }
+
+    const uniquePlanIds = [...new Set(planIds.map(String))];
+
+    if (uniquePlanIds.some(id => !/^[1-9]\d*$/.test(id))) {
+        throw new Apierror(400, "Invalid plan IDs");
+    }
+
+    const client = await pool.connect();
+
+    try {
+
+        await client.query("BEGIN");
+
+        // Check feature exists
+        const feature = await client.query(
+            `SELECT feature_id
+             FROM FEATURES
+             WHERE feature_id = $1`,
+            [featureId]
+        );
+
+        if (feature.rowCount === 0) {
+            throw new Apierror(404, "Feature not found");
+        }
+
+        // Verify all selected plans exist
+        const plans = await client.query(
+            `SELECT plan_id
+             FROM PLAN
+             WHERE plan_id = ANY($1::BIGINT[])`,
+            [uniquePlanIds]
+        );
+
+        if (plans.rowCount !== uniquePlanIds.length) {
+            throw new Apierror(400, "One or more plans are invalid");
+        }
+
+        // Remove existing mappings for this feature
+        await client.query(
+            `DELETE FROM PLAN_FEATURES
+             WHERE feature_id = $1`,
+            [featureId]
+        );
+
+        // Insert selected plan mappings
+        if (uniquePlanIds.length > 0) {
+
+            await client.query(
+                `INSERT INTO PLAN_FEATURES
+                    (plan_id, feature_id)
+                 SELECT
+                    p.plan_id,
+                    $2
+                 FROM UNNEST($1::BIGINT[]) AS p(plan_id)`,
+                [uniquePlanIds, featureId]
+            );
+
+        }
+
+        await client.query("COMMIT");
+
+        return res.status(200).json(
+            new Apiresponse(
+                200,
+                "Feature plans updated successfully",
+                {
+                    feature_id: featureId,
+                    enabled_plan_ids: uniquePlanIds
+                }
+            )
+        );
+
+    } catch (error) {
+
+        await client.query("ROLLBACK").catch(() => {});
+        throw error;
+
+    } finally {
+
+        client.release();
+
+    }
+});
