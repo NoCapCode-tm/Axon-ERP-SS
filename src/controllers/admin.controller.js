@@ -53,10 +53,10 @@ export const getacademicyear = asynchandler(async(req,res)=>{
     throw new Apierror(401,"School not Authorized")
   }
 
-  const year = await pool.query('SELECT * FROM ACADEMIC_YEAR WHERE school_id = $1 AND is_deleted = $2',[school.id,false])
+  const year = await pool.query('SELECT * FROM ACADEMIC_YEAR WHERE school_id = $1 AND is_deleted = $2',[school.school_id,false])
 
   res.status(200)
-  .json(new Apiresponse(200,"Academic year added",year.rows[0]))
+  .json(new Apiresponse(200,"Academic year added",year.rows))
 })
 
 export const createacademicyear = asynchandler(async(req,res)=>{
@@ -72,83 +72,103 @@ export const createacademicyear = asynchandler(async(req,res)=>{
     throw new Apierror(500,"Please fill all the required fields")
   }
 
-  const year = await pool.query('INSERT INTO ACADEMIC_YEAR (startes_at , end_at ,is_active , academic_year_name , school_id ,is_deleted) VALUES ($1 ,$2 , $3 , $4 ,$5 ,$6) RETURNING *',[start , end , active , name , school.id ,false])
+  const year = await pool.query('INSERT INTO ACADEMIC_YEAR (startes_at , end_at ,is_active , academic_year_name , school_id ,is_deleted) VALUES ($1 ,$2 , $3 , $4 ,$5 ,$6) RETURNING *',[start , end , active , name , school.school_id ,false])
 
   res.status(200)
   .json(new Apiresponse(200,"Academic year added",year.rows[0]))
 })
 
-  export const updateacademicyear = asynchandler(async (req, res) => {
-    const school = req.user;
+ export const updateacademicyear = asynchandler(async (req, res) => {
+  const school = req.user;
 
-    if (!school) {
-        throw new Apierror(401, "School not Authorized");
-    }
-
-    const { id } = req.params;
-    const { name, start, end, active } = req.body;
-
-    if (!id) {
-        throw new Apierror(400, "Academic year ID is required");
-    }
-
-    if (
-        name === undefined ||
-        start === undefined ||
-        end === undefined ||
-        active === undefined
-    ) {
-        throw new Apierror(400, "Please fill all the required fields");
-    }
-
-    const year = await pool.query(
-        `UPDATE ACADEMIC_YEAR
-         SET startes_at = $1,
-             end_at = $2,
-             is_active = $3,
-             academic_year_name = $4
-         WHERE academic_year_id = $5
-           AND school_id = $6
-         RETURNING *`,
-        [start, end, active, name, id, school.id]
-    );
-
-    if (year.rows.length === 0) {
-        throw new Apierror(
-            404,
-            "Academic year not found or does not belong to this school"
-        );
-    }
-
-    return res.status(200).json(
-        new Apiresponse(
-            200,
-            "Academic year updated successfully",
-            year.rows[0]
-        )
-    );
-});
-
-export const deleteacademicyear = asynchandler(async(req,res)=>{
-  const school = req.user
-  if(!school){
-    throw new Apierror(401,"School not Authorized")
+  if (!school?.school_id) {
+    throw new Apierror(401, "School not Authorized");
   }
+
   const { id } = req.params;
+  const { name, start, end, active } = req.body;
+
+  if (!id) {
+    throw new Apierror(400, "Academic year ID is required");
+  }
+
+  if (
+    !name?.trim() ||
+    !start ||
+    !end ||
+    typeof active !== "boolean"
+  ) {
+    throw new Apierror(400, "Please fill all the required fields");
+  }
+
+  if (new Date(end) <= new Date(start)) {
+    throw new Apierror(400, "End date must be after start date");
+  }
 
   const year = await pool.query(
-        `UPDATE ACADEMIC_YEAR
-         SET is_deleted = $1,
-         WHERE academic_year_id = $5
-           AND school_id = $6
-         RETURNING *`,
-        [true, id, school.id]
+    `UPDATE ACADEMIC_YEAR
+     SET startes_at = $1,
+         end_at = $2,
+         is_active = $3,
+         academic_year_name = $4
+     WHERE academic_year_id = $5
+       AND school_id = $6
+       AND is_deleted = false
+     RETURNING *`,
+    [start, end, active, name.trim(), id, school.school_id]
+  );
+
+  if (year.rows.length === 0) {
+    throw new Apierror(
+      404,
+      "Academic year not found or does not belong to this school"
     );
+  }
 
+  return res.status(200).json(
+    new Apiresponse(
+      200,
+      "Academic year updated successfully",
+      year.rows[0]
+    )
+  );
+});
 
-  res.status(200)
-  .json(new Apiresponse(200,"Academic year deleted",year.rows[0]))
-})
+export const deleteacademicyear = asynchandler(async (req, res) => {
+  const school = req.user;
+
+  if (!school?.school_id) {
+    throw new Apierror(401, "School not Authorized");
+  }
+
+  const { id } = req.params;
+
+  if (!id) {
+    throw new Apierror(400, "Academic year ID is required");
+  }
+
+  const year = await pool.query(
+    `UPDATE ACADEMIC_YEAR
+     SET is_deleted = $1
+     WHERE academic_year_id = $2
+       AND school_id = $3
+       AND is_deleted = false
+     RETURNING *`,
+    [true, id, school.school_id]
+  );
+
+  if (year.rows.length === 0) {
+    throw new Apierror(404, "Academic year not found or already deleted");
+  }
+
+  return res.status(200).json(
+    new Apiresponse(
+      200,
+      "Academic year deleted successfully",
+      year.rows[0]
+    )
+  );
+});
 
 export const createclass = asynchandler(async(req,res)=>{
   const school = req.user
