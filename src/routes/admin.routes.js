@@ -1,5 +1,5 @@
 import { Router } from "express";
-import { assignclasssubjectteacher, assignclassteacher, createacademicyear, createclass, createsection, createsubject, deleteacademicyear, deleteclass, deletesection, getacademicyear, getsubject, schooladminlogin, studentadmit, updateacademicyear, updatesubject } from "../controllers/admin.controller.js";
+import { assignclasssubjectteacher, assignclassteacher, createacademicyear, createclass, createsection, createsubject, deleteacademicyear, deleteclass, deletesection, getacademicyear, getclass, getsection, getsubject, schooladminlogin, studentadmit, updateacademicyear, updatesubject } from "../controllers/admin.controller.js";
 import { verifyjwt } from "../middleware/auth.middleware.js";
 import { upload } from "../middleware/multer.middleware.js";
 
@@ -25,8 +25,8 @@ adminrouter.route("/onboarding/:step").post(
 
 //get api
 adminrouter.route("/getacademicyear").get(verifyjwt,getacademicyear)
-adminrouter.route("/getclass").get(verifyjwt,getacademicyear)
-adminrouter.route("/getsection").get(verifyjwt,getacademicyear)
+adminrouter.route("/getclass").get(verifyjwt,getclass)
+adminrouter.route("/getsection").get(verifyjwt,getsection)
 adminrouter.route("/getsubject").get(verifyjwt,getsubject)
 
 //update api

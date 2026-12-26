@@ -170,79 +170,186 @@ export const deleteacademicyear = asynchandler(async (req, res) => {
   );
 });
 
-export const createclass = asynchandler(async(req,res)=>{
-  const school = req.user
-  if(!school){
-    throw new Apierror(401,"School not Authorized")
-  }
+export const createclass = asynchandler(async (req, res) => {
+    const school = req.user;
 
-  const {name , max_size} = req.body
+    if (!school) {
+        throw new Apierror(401, "School not Authorized");
+    }
 
-  if(!name || !max_size){
-    throw new Apierror(400,"Please fill all the required fields")
-  }
+    const { name, max_size } = req.body;
 
-  const cl = await pool.query('INSERT INTO CLASS(max_size  ,class_name,school_id) VALUES ($1,$2,$3) RETURNING *',[max_size,name,school.id])
- if(cl.rows[0].length == 0){
-  throw new Apierror(500,"Failed to create a class")
- }
+    if (!name || max_size == null || Number(max_size) <= 0) {
+        throw new Apierror(400, "Please fill all the required fields");
+    }
 
- res.status(200)
- .json(new Apiresponse(200,"Class Created Successfully",cl.rows[0]))
+    const client = await pool.connect();
 
-})
+    try {
+        await client.query("BEGIN");
 
-export const createsection = asynchandler(async(req,res)=>{
-  const school = req.user
-  if(!school){
-    throw new Apierror(401,"School not Authorized")
-  }
+        const cl = await client.query(
+            `INSERT INTO CLASS (
+                max_size,
+                class_name,
+                school_id,
+                is_deleted
+            )
+            VALUES ($1, $2, $3, $4)
+            RETURNING *`,
+            [max_size, name, school.school_id, false]
+        );
 
-  const {name,size} = req.body
+        if (cl.rows.length === 0) {
+            throw new Apierror(500, "Failed to create a class");
+        }
 
-  if(!name || !size){
-    throw new Apierror(400,"Please fill all the required fields")
-  }
+        const newClass = cl.rows[0];
 
-  const cl = await pool.query('SELECT * FROM CLASS WHERE school_id = $1 AND is_deleted = $2',[school.id,false])
+        const mappings = await client.query(
+            `INSERT INTO CLASS_SECTION (
+                class_id,
+                section_id,
+                school_id,
+                max_capacity
+            )
+            SELECT
+                $1,
+                s.section_id,
+                $2,
+                s.size
+            FROM SECTION s
+            WHERE s.school_id = $2
+            AND s.is_deleted = false
+            RETURNING *`,
+            [newClass.class_id, school.school_id]
+        );
 
-  const sec = await pool.query('INSERT INTO SECTION(section_name,school_id) VALUES ($1,$2) RETURNING *',[name,school.id])
- if(sec.rows[0].length == 0){
-  throw new Apierror(500,"Failed to create a class")
- }
+        await client.query("COMMIT");
 
- for (const cls of cl.rows){
-    const cl_sec = await pool.query('INSERT INTO CLASS_SECTION(section_id,class_id,school_id,max_capacity) VALUES ($1,$2,$3,$4) RETURNING *',[sec.rows[0].section_id,cls.class_id,school.id,size]);
- }
- 
+        res.status(200).json(
+            new Apiresponse(
+                200,
+                "Class Created Successfully",
+                {
+                    class: newClass,
+                    sections: mappings.rows
+                }
+            )
+        );
 
- res.status(200)
- .json(new Apiresponse(200,"Class Created Successfully",sec.rows[0]))
+    } catch (error) {
+        await client.query("ROLLBACK");
+        throw error;
+    } finally {
+        client.release();
+    }
+});
 
-})
+export const createsection = asynchandler(async (req, res) => {
+    const school = req.user;
+
+    if (!school) {
+        throw new Apierror(401, "School not Authorized");
+    }
+
+    const { name, size } = req.body;
+
+    if (!name || size == null || Number(size) <= 0) {
+        throw new Apierror(400, "Please fill all the required fields");
+    }
+
+    const client = await pool.connect();
+
+    try {
+        await client.query("BEGIN");
+
+        const sec = await client.query(
+            `INSERT INTO SECTION (
+                section_name,
+                school_id,
+                size,
+                is_deleted
+            )
+            VALUES ($1, $2, $3, $4)
+            RETURNING *`,
+            [name, school.school_id, size, false]
+        );
+
+        if (sec.rows.length === 0) {
+            throw new Apierror(500, "Failed to create a section");
+        }
+
+        const newSection = sec.rows[0];
+
+        const mappings = await client.query(
+            `INSERT INTO CLASS_SECTION (
+                section_id,
+                class_id,
+                school_id,
+                max_capacity
+            )
+            SELECT
+                $1,
+                c.class_id,
+                $2,
+                $3
+            FROM CLASS c
+            WHERE c.school_id = $2
+            AND c.is_deleted = false
+            RETURNING *`,
+            [newSection.section_id, school.school_id, size]
+        );
+
+        await client.query("COMMIT");
+
+        res.status(200).json(
+            new Apiresponse(
+                200,
+                "Section Created Successfully",
+                {
+                    section: newSection,
+                    classes: mappings.rows
+                }
+            )
+        );
+
+    } catch (error) {
+        await client.query("ROLLBACK");
+        throw error;
+    } finally {
+        client.release();
+    }
+});
 export const getclass = asynchandler(async(req,res)=>{
   const school = req.user
   if(!school){
     throw new Apierror(401,"School not Authorized")
   }
 
-  const cl = await pool.query('SELECT * FROM CLASS WHERE school_id = $1 AND is_deleted = $2',[school.id,false])
+  const cl = await pool.query('SELECT * FROM CLASS WHERE school_id = $1 AND is_deleted = $2',[school.school_id,false])
 
   res.status(200)
-  .json(new Apiresponse(200,"Academic year added",cl.rows[0]))
+  .json(new Apiresponse(200,"Class added successfully",cl.rows))
 })
-export const getsection= asynchandler(async(req,res)=>{
-  const school = req.user
-  if(!school){
-    throw new Apierror(401,"School not Authorized")
-  }
+export const getsection = asynchandler(async (req, res) => {
+  const school = req.user;
 
-  const sc = await pool.query('SELECT * FROM SECTION WHERE school_id = $1 AND is_deleted = $2',[school.id,false])
+  if (!school) throw new Apierror(401, "School not Authorized");
 
-  res.status(200)
-  .json(new Apiresponse(200,"Academic year added",sc.rows[0]))
-})
+  const sc = await pool.query(
+    `SELECT s.*, cs.class_section_id, cs.class_id, c.class_name, cs.max_capacity
+     FROM SECTION s
+     JOIN CLASS_SECTION cs ON s.section_id = cs.section_id
+     JOIN CLASS c ON cs.class_id = c.class_id
+     WHERE s.school_id = $1 AND s.is_deleted = false AND c.is_deleted = false`,
+    [school.school_id]
+  );
 
+  res.status(200).json(
+    new Apiresponse(200, "Section Fetched Successfully", sc.rows)
+  );
+});
 export const updateclass = asynchandler(async (req, res) => {
     const school = req.user;
 
@@ -278,7 +385,7 @@ export const updateclass = asynchandler(async (req, res) => {
            AND school_id = $4
            AND is_deleted = false
          RETURNING *`,
-        [className, maxSize, id, school.id]
+        [className, maxSize, id,school.school_id]
     );
 
     if (result.rowCount === 0) {
@@ -333,7 +440,7 @@ export const updatesection = asynchandler(async (req, res) => {
              WHERE section_id = $2
                AND school_id = $3
              RETURNING *`,
-            [name, id, school.id]
+            [name, id, school.school_id]
         );
 
         if (sectionResult.rowCount === 0) {
@@ -349,7 +456,7 @@ export const updatesection = asynchandler(async (req, res) => {
              WHERE section_id = $2
                AND school_id = $3
              RETURNING class_section_id`,
-            [size, id, school.id]
+            [size, id, school.school_id]
         );
 
         await client.query("COMMIT");
@@ -380,12 +487,13 @@ export const deleteclass = asynchandler(async(req,res)=>{
   const { id } = req.params;
 
   const cl = await pool.query(
-        `UPDATE ACADEMIC_YEAR
-         SET is_deleted = $1,
-         WHERE class_id = $5
-           AND school_id = $6
-         RETURNING *`,
-        [true, id, school.id]
+        `UPDATE CLASS
+     SET is_deleted = $1
+     WHERE class_id = $2
+       AND school_id = $3
+       AND is_deleted = false
+     RETURNING *`,
+        [true, id, school.school_id]
     );
 
 
@@ -405,7 +513,7 @@ export const deletesection = asynchandler(async(req,res)=>{
          WHERE section_id = $5
            AND school_id = $6
          RETURNING *`,
-        [true, id, school.id]
+        [true, id, school.school_id]
     );
 
 
@@ -413,46 +521,141 @@ export const deletesection = asynchandler(async(req,res)=>{
   .json(new Apiresponse(200,"Academic year deleted",sec.rows[0]))
 })
 
-export const createsubject = asynchandler(async(req,res)=>{
-   const school = req.user
-  if(!school){
-    throw new Apierror(401,"School not Authorized")
-  }
-  
-  const {name , classes} = req.body
+export const createsubject = asynchandler(async (req, res) => {
 
-  const subjectName = String(name ?? "").trim();
+    const school = req.user;
 
-const words = subjectName
-    .replace(/[^a-zA-Z0-9\s]/g, "")
-    .split(/\s+/)
-    .filter(Boolean);
-
-const base_code = words.length > 1
-    ? words.map(word => word[0]).join("").toUpperCase()
-    : words[0]?.slice(0, 4).toUpperCase() || "";
-
-  const existing_sub = await pool.query('SELECT * FROM SUBJECT WHERE subject_code = $1',[base_code])
-  if(existing_sub.rows.length > 0){
-    throw new Apierror(400,"Subject already exists")
-  }
-
-  const sub = await pool.query(`INSERT INTO SUBJECT(subject_name , subject_code ,school_id) VALUES ($1,$2,$3) RETURNING *`,[name,base_code,school.id])
-  
-   for (const cls of classes){
-    const cl = await pool.query('SELECT * FROM CLASS WHERE class_id = $1',[cls])
-    const existingcl = await pool.query('SELECT * FROM CLASS_SUBJECT WHERE class_id = $1 AND subject_id=$2 AND school_id = $3 ',[cls,sub.rows[0],school.id])
-    if(existingcl.rows.length==0){
-      const class_sub_code = `${base_code}-0${cl.rows[0].class_name}`
-      const cl_sub = await pool.query('INSERT INTO CLASS_SUBJECT(subject_id,class_id,school_id,class_subject_code) VALUES ($1,$2,$3,$4) RETURNING *',[sub.rows[0].subject_id,cls,school.id,class_sub_code]);
-    }else{
-      continue
+    if (!school) {
+        throw new Apierror(401, "School not Authorized");
     }
-  }
 
-  res.status(200)
-  .json(new Apiresponse(200,"Subject added Successfully",[sub.rows[0]]))
-})
+    const { name, classes } = req.body;
+
+    const subjectName = String(name ?? "").trim();
+
+    if (!subjectName || !Array.isArray(classes) || classes.length === 0) {
+        throw new Apierror(400, "Please provide subject name and classes");
+    }
+
+    // Generate subject code
+    const words = subjectName
+        .replace(/[^a-zA-Z0-9\s]/g, "")
+        .split(/\s+/)
+        .filter(Boolean);
+
+    const base_code = words.length > 1
+        ? words.map(word => word[0]).join("").toUpperCase()
+        : words[0]?.slice(0, 4).toUpperCase() || "";
+
+    if (!base_code) {
+        throw new Apierror(400, "Invalid subject name");
+    }
+
+    // Ensure classes contains IDs, not complete objects
+    const classIds = [...new Set(classes.map(cls =>
+        typeof cls === "object" ? cls.class_id : cls
+    ).map(String))];
+
+    if (classIds.some(id => !/^\d+$/.test(id))) {
+        throw new Apierror(400, "Invalid class IDs");
+    }
+
+    const client = await pool.connect();
+
+    try {
+        await client.query("BEGIN");
+
+        // Check duplicate subject code in same school
+        const existingSub = await client.query(
+            `SELECT subject_id
+             FROM SUBJECT
+             WHERE subject_code = $1
+             AND school_id = $2
+             AND is_deleted = false`,
+            [base_code, school.school_id]
+        );
+
+        if (existingSub.rows.length > 0) {
+            throw new Apierror(400, "Subject already exists");
+        }
+
+        // Verify all classes belong to this school
+        const classResult = await client.query(
+            `SELECT class_id, class_name
+             FROM CLASS
+             WHERE class_id = ANY($1::BIGINT[])
+             AND school_id = $2
+             AND is_deleted = false`,
+            [classIds, school.school_id]
+        );
+
+        if (classResult.rows.length !== classIds.length) {
+            throw new Apierror(400, "One or more classes are invalid");
+        }
+
+        // Create subject
+        const sub = await client.query(
+            `INSERT INTO SUBJECT (
+                subject_name,
+                subject_code,
+                school_id,
+                is_deleted
+            )
+            VALUES ($1, $2, $3,$4)
+            RETURNING *`,
+            [subjectName, base_code, school.school_id,false]
+        );
+
+        const subjectId = sub.rows[0].subject_id;
+
+        // Create class-subject mappings
+        const mappings = [];
+
+        for (const cls of classResult.rows) {
+
+            const class_sub_code = `${base_code}-0${cls.class_name}`;
+
+            const cl_sub = await client.query(
+                `INSERT INTO CLASS_SUBJECT (
+                    subject_id,
+                    class_id,
+                    school_id,
+                    class_subject_code
+                )
+                VALUES ($1, $2, $3, $4)
+                RETURNING *`,
+                [
+                    subjectId,
+                    cls.class_id,
+                    school.school_id,
+                    class_sub_code
+                ]
+            );
+
+            mappings.push(cl_sub.rows[0]);
+        }
+
+        await client.query("COMMIT");
+
+        res.status(200).json(
+            new Apiresponse(
+                200,
+                "Subject added Successfully",
+                {
+                    subject: sub.rows[0],
+                    classes: mappings
+                }
+            )
+        );
+
+    } catch (error) {
+        await client.query("ROLLBACK");
+        throw error;
+
+    } finally {
+        client.release();
+    }
+});
 
 export const getsubject = asynchandler(async(req,res)=>{
     const school = req.user
@@ -460,10 +663,10 @@ export const getsubject = asynchandler(async(req,res)=>{
     throw new Apierror(401,"School not Authorized")
   }
 
-  const sub = await pool.query('SELECT * FROM SUBJECT WHERE school_id = $1 AND is_deleted = $2',[school.id,false])
+  const sub = await pool.query('SELECT * FROM SUBJECT WHERE school_id = $1 AND is_deleted = $2',[school.school_id,false])
 
   res.status(200)
-  .json(new Apiresponse(200,"Subjects Fetched Successfully",sub.rows[0]))
+  .json(new Apiresponse(200,"Subjects Fetched Successfully",sub.rows))
 })
 
 
@@ -486,7 +689,7 @@ export const updatesubject = asynchandler(async (req, res) => {
     const existingSubject = await client.query(
       `SELECT * FROM SUBJECT 
        WHERE subject_id = $1 AND school_id = $2`,
-      [subject_id, school.id]
+      [subject_id, school.school_id]
     );
 
     if (existingSubject.rows.length === 0) {
@@ -526,7 +729,7 @@ export const updatesubject = asynchandler(async (req, res) => {
          WHERE subject_code = $1
          AND school_id = $2
          AND subject_id <> $3`,
-        [base_code, school.id, subject_id]
+        [base_code, school.school_id, subject_id]
       );
 
       if (duplicate.rows.length > 0) {
@@ -542,7 +745,7 @@ export const updatesubject = asynchandler(async (req, res) => {
        WHERE subject_id = $3
        AND school_id = $4
        RETURNING *`,
-      [subjectName, base_code, subject_id, school.id]
+      [subjectName, base_code, subject_id,school.school_id]
     );
 
     // 5. Update existing CLASS_SUBJECT mappings
@@ -554,7 +757,7 @@ export const updatesubject = asynchandler(async (req, res) => {
        WHERE cs.class_id = c.class_id
        AND cs.subject_id = $2
        AND cs.school_id = $3`,
-      [base_code, subject_id, school.id]
+      [base_code, subject_id, school.school_id]
     );
 
     // 6. Update class associations only if classes is provided
@@ -573,7 +776,7 @@ export const updatesubject = asynchandler(async (req, res) => {
          FROM CLASS
          WHERE class_id = ANY($1::int[])
          AND school_id = $2`,
-        [uniqueClasses, school.id]
+        [uniqueClasses, school.school_id]
       );
 
       if (validClasses.rows.length !== uniqueClasses.length) {
@@ -586,7 +789,7 @@ export const updatesubject = asynchandler(async (req, res) => {
          WHERE subject_id = $1
          AND school_id = $2
          AND NOT (class_id = ANY($3::int[]))`,
-        [subject_id, school.id, uniqueClasses]
+        [subject_id,school.school_id, uniqueClasses]
       );
 
       // Add newly selected class associations
@@ -598,7 +801,7 @@ export const updatesubject = asynchandler(async (req, res) => {
            WHERE class_id = $1
            AND subject_id = $2
            AND school_id = $3`,
-          [cls.class_id, subject_id, school.id]
+          [cls.class_id, subject_id, school.school_id]
         );
 
         if (existingMapping.rows.length === 0) {
@@ -613,7 +816,7 @@ export const updatesubject = asynchandler(async (req, res) => {
             [
               subject_id,
               cls.class_id,
-              school.id,
+              school.school_id,
               class_sub_code
             ]
           );
@@ -628,7 +831,7 @@ export const updatesubject = asynchandler(async (req, res) => {
        JOIN CLASS c ON c.class_id = cs.class_id
        WHERE cs.subject_id = $1
        AND cs.school_id = $2`,
-      [subject_id, school.id]
+      [subject_id, school.school_id]
     );
 
     await client.query("COMMIT");
@@ -665,7 +868,7 @@ export const assignclassteacher = asynchandler(async(req,res)=>{
   }
    
   const cs_id = await pool.query(`SELECT * FROM CLASS_SECTION_ID WHERE class_id = $1 AND section_id = $2`,[cl,section])
-  const assign = await pool.query(`INSERT INTO TEACHER_CLASS_SECTION(teacher_id,academic_year_id,class_section_id,school_id) VALUES ($1,$2,$3,$4) RETURNING *`,[teacher,academic,cs_id,school.id])
+  const assign = await pool.query(`INSERT INTO TEACHER_CLASS_SECTION(teacher_id,academic_year_id,class_section_id,school_id) VALUES ($1,$2,$3,$4) RETURNING *`,[teacher,academic,cs_id,school.school_id])
   
   if(assign.rows[0] <1){
     throw new Apierror(400,"Teacher not Assigned")
@@ -689,7 +892,7 @@ export const assignclasssubjectteacher = asynchandler(async(req,res)=>{
   }
    
   const cs_id = await pool.query(`SELECT * FROM CLASS_SECTION_ID WHERE class_id = $1 AND section_id = $2`,[cl,section])
-  const assign = await pool.query(`INSERT INTO TEACHER_SUBJECT_CLASS(teacher_id,academic_year_id,class_section_id,school_id,subject_id) VALUES ($1,$2,$3,$4,$5) RETURNING *`,[teacher,academic,cs_id,school.id,subject])
+  const assign = await pool.query(`INSERT INTO TEACHER_SUBJECT_CLASS(teacher_id,academic_year_id,class_section_id,school_id,subject_id) VALUES ($1,$2,$3,$4,$5) RETURNING *`,[teacher,academic,cs_id,school.school_id,subject])
   
   if(assign.rows[0] <1){
     throw new Apierror(400,"Teacher not Assigned")
@@ -725,7 +928,7 @@ export const studentadmit = asynchandler(async(req,res)=>{
       (user_name, dob, gender, blood_group, school_id, status, user_password)
       VALUES ($1, $2, $3, $4, $5, $6, $7)
       RETURNING *`,
-      [name, dob, gender, blood, school.id, active, hashedPassword]
+      [name, dob, gender, blood, school.school_id, active, hashedPassword]
     );
 
     let createdUser = user.rows[0];
@@ -761,7 +964,7 @@ export const studentadmit = asynchandler(async(req,res)=>{
     let createdst = st.rows[0];
     student = createdst.student_id
     const cs_id = await pool.query(`SELECT * FROM CLASS_SECTION_ID WHERE class_id = $1 AND section_id = $2`,[cl,section])
-    const insert = await pool.query('INSERT INTO STUDENT_CLASS_SECTION(school_id ,academic_year_id , student_id,class_section_id) VALUES ($1,$2,$3,$4) RETURNING * ',[school.id,ay,createdst.student_id,cs_id.class_section_id])
+    const insert = await pool.query('INSERT INTO STUDENT_CLASS_SECTION(school_id ,academic_year_id , student_id,class_section_id) VALUES ($1,$2,$3,$4) RETURNING * ',[school.school_id,ay,createdst.student_id,cs_id.class_section_id])
 
      return res.status(201).json(new Apiresponse(200,"Student Created Successfully",createdst));
      break;
@@ -859,7 +1062,7 @@ export const studentadmit = asynchandler(async(req,res)=>{
            ON u.user_id = st.user_id
          WHERE st.student_id = $1
            AND u.school_id = $2`,
-        [studentId, school.id]
+        [studentId, school.school_id]
     );
 
     if (st.rowCount === 0) {
